@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guess the Brand</title>
+  <style>
+    :root{
+      --bg:#0f1220;--panel:#171b2e;--ink:#f3f6ff;--muted:#9aa6c6;--accent:#7aa2ff;--danger:#ff6b6b;--ok:#3bd475;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Arial;display:grid;place-items:center;background:radial-gradient(800px 600px at 70% 10%,#121638 0%,var(--bg) 60%);color:var(--ink)}
+    .app{width:min(980px,100%);padding:20px}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px}
+    h1{margin:0;font-size:clamp(18px,3vw,24px);letter-spacing:.5px}
+    .stats{display:flex;gap:16px;font-weight:600}
+    .pill{background:#141a33;border:1px solid #25305b;padding:6px 10px;border-radius:999px}
+    .game{background:var(--panel);border:1px solid #25305b;border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    #word{font-size:clamp(18px,4.4vw,34px);letter-spacing:.35em;text-align:center;margin:6px 0 12px 0;min-height:40px}
+    .row{display:flex;gap:10px;align-items:center;justify-content:center}
+    .alphabet{display:grid;grid-template-columns:repeat(13,1fr);gap:6px;margin-top:12px}
+    .alphabet button{padding:10px 0;border-radius:10px;background:#1d2442;border:1px solid #2a3564;color:var(--ink);font-weight:700;cursor:pointer}
+    .alphabet button:disabled{opacity:.35;cursor:not-allowed}
+    .bar{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
+    .bar .lives{display:flex;gap:6px}
+    .life{width:14px;height:14px;border-radius:3px;background:var(--ok)}
+    .life.off{background:var(--danger)}
+    .wrong{color:var(--muted);min-height:22px}
+    .controls{display:flex;gap:8px}
+    button.primary{background:var(--accent);border:none;color:#0b1020;padding:10px 14px;border-radius:10px;font-weight:800;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid #2a3564;color:var(--ink);padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}
+    .muted{color:var(--muted)}
+    dialog{border:none;border-radius:16px;padding:0;overflow:hidden;max-width:min(520px,90vw)}
+    .modal{background:var(--panel);border:1px solid #25305b;padding:18px}
+    .modal h2{margin:0 0 8px 0}
+    .textarea{width:100%;min-height:140px;background:#0e1430;border:1px solid #2a3564;border-radius:12px;color:var(--ink);padding:10px;font-family:ui-monospace,Consolas,monospace}
+    .footer{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Guess the Brand</h1>
+      <div class="stats">
+        <span class="pill">Wins: <span id="wins">0</span></span>
+        <span class="pill">Rounds: <span id="rounds">0</span></span>
+        <span class="pill">Streak: <span id="streak">0</span> • Best: <span id="best">0</span></span>
+      </div>
+    </header>
+
+    <div class="game">
+      <div id="word" aria-live="polite"></div>
+      <div class="row muted">Hint: It’s a brand. 6 wrong guesses max.</div>
+      <div class="alphabet" id="letters"></div>
+      <div class="bar">
+        <div class="lives" id="lives"></div>
+        <div class="wrong" id="wrong">Wrong: —</div>
+        <div class="controls">
+          <button class="ghost" id="manageBtn">Manage brands</button>
+          <button class="primary" id="restartBtn">New round</button>
+        </div>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:10px">Type on your keyboard or tap the letters. Spaces, & and - are revealed automatically.</p>
+  </div>
+
+  <dialog id="resultDlg">
+    <div class="modal">
+      <h2 id="resultTitle">You win!</h2>
+      <p id="resultMsg" class="muted"></p>
+      <div class="footer">
+        <button class="ghost" id="copyBtn">Copy result</button>
+        <button class="primary" id="againBtn">Play again</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="manageDlg">
+    <div class="modal">
+      <h2>Manage brand list</h2>
+      <p class="muted">One brand per line. Letters, numbers, spaces, & and - allowed. Saved to your browser.</p>
+      <textarea id="brandInput" class="textarea" spellcheck="false"></textarea>
+      <div class="footer">
+        <button class="ghost" id="resetDefaults">Reset defaults</button>
+        <button class="primary" id="saveBrands">Save</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const CLEAN_RE = /[^A-Z0-9 &\-]/g;
+
+    const store = {
+      get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
+      set(k, v){ localStorage.setItem(k, JSON.stringify(v)) }
+    };
+
+    const DEFAULT_BRANDS = [
+      "NIKE","ADIDAS","SONY","APPLE","AMAZON","TESLA","SAMSUNG","GOOGLE","COCA-COLA","PEPSI",
+      "H&M","ZARA","UNIQLO","STARBUCKS","MCDONALD'S","TATA","RELIANCE","AIRTEL","JIO","FLIPKART",
+      "NYKAA","SWIGGY","ZOMATO","OLA","UBER","BMW","MERCEDES","AUDI","HONDA","TOYOTA",
+      "PUMA","ASICS","VANS","LEVIS","L'OREAL","NESTLE","CADBURY","KFC","BURGER KING","DOMINO'S",
+      "WHATSAPP","INSTAGRAM","FACEBOOK","X","YOUTUBE","NETFLIX","DISNEY+","PRIME VIDEO","SPOTIFY","ADOBE"
+    ];
+
+    let brands = store.get('brandlist', DEFAULT_BRANDS);
+    let wins = store.get('wins', 0);
+    let rounds = store.get('rounds', 0);
+    let streak = store.get('streak', 0);
+    let best = store.get('best', 0);
+
+    let targetRaw = "";
+    let target = "";
+    let revealed = new Set();
+    let wrong = new Set();
+    const MAX_WRONG = 6;
+
+    const wordEl = document.getElementById('word');
+    const lettersEl = document.getElementById('letters');
+    const livesEl = document.getElementById('lives');
+    const wrongEl = document.getElementById('wrong');
+    const restartBtn = document.getElementById('restartBtn');
+    const manageBtn = document.getElementById('manageBtn');
+
+    const winsEl = document.getElementById('wins');
+    const roundsEl = document.getElementById('rounds');
+    const streakEl = document.getElementById('streak');
+    const bestEl = document.getElementById('best');
+
+    const resultDlg = document.getElementById('resultDlg');
+    const againBtn = document.getElementById('againBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const resultTitle = document.getElementById('resultTitle');
+    const resultMsg = document.getElementById('resultMsg');
+
+    const manageDlg = document.getElementById('manageDlg');
+    const brandInput = document.getElementById('brandInput');
+    const saveBrands = document.getElementById('saveBrands');
+    const resetDefaults = document.getElementById('resetDefaults');
+
+    function normalize(s){
+      return s.toUpperCase().replace(CLEAN_RE, '').replace(/\s+/g, ' ').trim();
+    }
+
+    function pick(){
+      if (!brands.length) brands = DEFAULT_BRANDS.slice();
+      const ix = Math.floor(Math.random()*brands.length);
+      targetRaw = brands[ix];
+      target = normalize(targetRaw);
+      revealed = new Set([...target].filter(ch => ch === ' ' || ch === '&' || ch === '-'));
+      wrong = new Set();
+      render();
+      enableKeyboard(true);
+    }
+
+    function render(){
+      const dis = [...target].map(ch => {
+        if (ch === ' ' || ch === '&' || ch === '-') return ch;
+        return revealed.has(ch) ? ch : '_';
+      }).join(' ');
+      wordEl.textContent = dis;
+
+      livesEl.innerHTML = '';
+      for (let i=0;i<MAX_WRONG;i++){
+        const d = document.createElement('div');
+        d.className = 'life' + (i < MAX_WRONG - wrong.size ? '' : ' off');
+        livesEl.appendChild(d);
+      }
+
+      wrongEl.textContent = wrong.size ? `Wrong: ${[...wrong].join(', ')}` : 'Wrong: —';
+
+      lettersEl.innerHTML = '';
+      for (const ch of ABC){
+        const b = document.createElement('button');
+        b.textContent = ch;
+        b.disabled = revealed.has(ch) || wrong.has(ch) || isOver();
+        b.addEventListener('click', () => guess(ch));
+        lettersEl.appendChild(b);
+      }
+
+      winsEl.textContent = wins; roundsEl.textContent = rounds; streakEl.textContent = streak; bestEl.textContent = best;
+    }
+
+    function isOver(){ return didWin() || wrong.size >= MAX_WRONG; }
+    function didWin(){ return [...target].every(ch => ch===' '||ch==='&'||ch==='-'||revealed.has(ch)); }
+
+    function finish(win){
+      enableKeyboard(false);
+      rounds++; store.set('rounds', rounds);
+      if (win){ wins++; store.set('wins', wins); streak++; best = Math.max(best, streak); }
+      else { streak = 0; }
+      store.set('streak', streak); store.set('best', best);
+      render();
+      resultTitle.textContent = win ? 'You nailed it! 🎉' : 'Out of guesses 😅';
+      resultMsg.textContent = `Answer: ${targetRaw} • Wrong guesses: ${[...wrong].join(', ') || 'none'} • Score ${wins}/${rounds} (streak ${streak}, best ${best})`;
+      resultDlg.showModal();
+    }
+
+    function guess(letter){
+      if (isOver()) return;
+      if (revealed.has(letter) || wrong.has(letter)) return;
+      if (target.includes(letter)){
+        revealed.add(letter);
+        render();
+        if (didWin()) finish(true);
+      } else {
+        wrong.add(letter);
+        render();
+        if (wrong.size >= MAX_WRONG) finish(false);
+      }
+    }
+
+    function onKey(e){
+      const k = e.key.toUpperCase();
+      if (k === 'ENTER' && isOver()) { newRound(); return; }
+      if (k.length === 1 && ABC.includes(k)) guess(k);
+    }
+    function enableKeyboard(on){ window[on ? 'addEventListener' : 'removeEventListener']('keydown', onKey); }
+
+    function newRound(){ resultDlg.close(); pick(); }
+
+    function openManage(){
+      brandInput.value = (brands.length? brands: DEFAULT_BRANDS).join('\n');
+      manageDlg.showModal();
+    }
+
+    saveBrands.addEventListener('click', () => {
+      const pretty = brandInput.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+      if (!pretty.length){ alert('Please enter at least one brand.'); return; }
+      brands = pretty;
+      store.set('brandlist', brands);
+      manageDlg.close();
+      pick();
+    });
+
+    resetDefaults.addEventListener('click', () => {
+      brands = DEFAULT_BRANDS.slice();
+      store.set('brandlist', brands);
+      brandInput.value = brands.join('\n');
+    });
+
+    restartBtn.addEventListener('click', newRound);
+    manageBtn.addEventListener('click', openManage);
+    againBtn.addEventListener('click', newRound);
+    copyBtn.addEventListener('click', () => {
+      const text = `${resultTitle.textContent}\n${resultMsg.textContent}`;
+      navigator.clipboard.writeText(text).then(()=>{
+        copyBtn.textContent = 'Copied!'; setTimeout(()=>copyBtn.textContent='Copy result',1000);
+      });
+    });
+
+    pick();
+  </script>
+</body>
+</html>
